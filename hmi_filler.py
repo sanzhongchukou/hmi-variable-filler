@@ -7,7 +7,7 @@ HMI 变量批量填写器 v2 (HMI Variable Batch Filler)
 - 每行变量名执行一遍动作序列
 """
 import ctypes, ctypes.wintypes as wt
-import json, os, sys, time
+import json, os, sys, time, threading, queue
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
@@ -390,7 +390,7 @@ def run_steps(steps, name, ctl=None):
 
 # ---------------- 版本信息 ----------------
 APP_NAME = "HMI 变量批量填写器"
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.1.2"
 BUILD_DATE = "2026-12-06"
 AUTHOR_EMAIL = "sanzhongchukou@gmail.com"
 
@@ -985,6 +985,22 @@ class App(tk.Tk):
         self.cnt_lbl.config(text=f"{n} 个")
         self.dirty = True
 
+    def _hud_toggle_pause(self, ctl, lbl_state):
+        """HUD 上的暂停/继续按钮（不依赖热键，笔记本 F 键被 Fn 挡也能用）"""
+        ctl.paused = not ctl.paused
+        try:
+            if ctl.paused:
+                lbl_state.config(text="已暂停（点按钮或按热键继续）", fg="#fc6")
+            else:
+                lbl_state.config(text="运行中", fg="#7f7")
+        except Exception:
+            pass
+
+    def _hud_stop(self, ctl):
+        """HUD 上的停止按钮"""
+        ctl.aborted = True
+        ctl.paused = False
+
     def run_fill(self):
         if not self.current:
             messagebox.showinfo("提示", "请先选择/新建一个配置"); return
@@ -1092,66 +1108,172 @@ class App(tk.Tk):
             click_at(_pt.x, _pt.y)               # 单击选中该格
             time.sleep(0.35)
 
-        # ---- 运行期状态小窗（显示进度 + 热键提示，可暂停） ----
+        # ---- 运行期状态小窗（进度 + 可点击暂停/停止，不依赖热键） ----
         hud = tk.Toplevel(self)
         hud.overrideredirect(True)
         hud.attributes("-topmost", True)
         try:
-            hud.attributes("-alpha", 0.93)
+            hud.attributes("-alpha", 0.94)
         except Exception:
             pass
-        hw, hh = int(300 * scale), int(94 * scale)
+        hw, hh = int(320 * scale), int(132 * scale)
         hud.geometry(f"{hw}x{hh}+{sw - hw - int(24*scale)}+{int(24*scale)}")
         hfrm = tk.Frame(hud, bg="#1f2430", highlightthickness=int(max(1, scale)),
                         highlightbackground="#3aa")
         hfrm.pack(fill="both", expand=True)
-        lbl_prog = tk.Label(hfrm, text="", font=("Consolas", max(11, int(12*scale)), "bold"),
+        lbl_prog = tk.Label(hfrm, text="准备中…", font=("Consolas", max(11, int(12*scale)), "bold"),
                             fg="#7ef", bg="#1f2430")
         lbl_prog.pack(side="top", anchor="w", padx=int(6*scale), pady=(int(3*scale), 0))
         lbl_state = tk.Label(hfrm, text="运行中", font=("Microsoft YaHei UI", max(9, int(10*scale)), "bold"),
                              fg="#7f7", bg="#1f2430")
         lbl_state.pack(side="top", anchor="w", padx=int(6*scale))
-        lbl_keys = tk.Label(hfrm, text=f"{vk_name(ctl.pause_key)} 暂停  |  {vk_name(ctl.stop_key)} 中止  |  备用 Ctrl+Alt+P/Q",
-                            font=("Microsoft YaHei UI", max(8, int(8*scale))),
-                            fg="#9ab", bg="#1f2430")
-        lbl_keys.pack(side="top", anchor="w", padx=int(6*scale), pady=(0, int(3*scale)))
 
-        done = 0
-        aborted = False
-        paused_shown = False
-        for i, nm in enumerate(names):
-            ctl.poll()
-            if ctl.aborted:
-                aborted = True
-                break
-            if ctl.paused:
-                lbl_state.config(text="已暂停", fg="#fc6")
-                hud.update()
-                if not ctl.wait_if_paused():
-                    aborted = True
-                    break
-                lbl_state.config(text="运行中", fg="#7f7")
-            lbl_prog.config(text=f"{i+1}/{len(names)}  {nm[:14]}")
-            hud.update()
-            ok = run_steps(steps, nm, ctl)
-            if not ok:
-                aborted = True
-                break
-            done += 1
+        btn_row = tk.Frame(hfrm, bg="#1f2430")
+        btn_row.pack(side="top", fill="x", padx=int(6*scale), pady=(int(3*scale), int(2*scale)))
+        btn_pause = tk.Button(btn_row, text="暂停", relief="flat",
+                              bg="#2f3b47", fg="#dfe9f5", activebackground="#3a4a59",
+                              font=("Microsoft YaHei UI", max(9, int(9*scale))),
+                              command=lambda: self._hud_toggle_pause(ctl, lbl_state))
+        btn_pause.pack(side="left")
+        btn_stop = tk.Button(btn_row, text="停止", relief="flat",
+                             bg="#5a2f33", fg="#ffd9d9", activebackground="#7a3d43",
+                             font=("Microsoft YaHei UI", max(9, int(9*scale))),
+                             command=lambda: self._hud_stop(ctl))
+        btn_stop.pack(side="left", padx=(int(6*scale), 0))
 
-        hud.destroy()
-        self.deiconify()
-        if aborted:
-            self.status.config(text=f"已中止: 完成 {done}/{len(names)} 行", foreground="#c60")
-            messagebox.showinfo(
-                "已中止",
-                f"已填写 {done} / {len(names)} 行就中止了。\n\n"
-                f"目标软件里已填的内容保留。\n"
-                f"可以直接修改清单/参数后再点「开始填写」做下一次。")
-        else:
-            self.status.config(text=f"完成: 已填 {done} 行", foreground="#080")
-            messagebox.showinfo("完成", f"已填写 {done} 行。\n请检查是否逐行对齐、无覆盖。")
+        tk.Label(hfrm, text=f"热键：{vk_name(ctl.pause_key)} 暂停 / {vk_name(ctl.stop_key)} 中止",
+                 font=("Microsoft YaHei UI", max(8, int(8*scale))),
+                 fg="#8fa0b0", bg="#1f2430").pack(side="top", anchor="w", padx=int(6*scale),
+                                                  pady=(0, int(3*scale)))
+
+        # 后台线程跑填写，主线程只做界面刷新 → 窗口永不卡死
+        q = queue.Queue()
+        result = {"done": 0, "aborted": False, "error": None}
+
+        def worker():
+            done = 0
+            aborted = False
+            try:
+                for i, nm in enumerate(names):
+                    ctl.poll()
+                    if ctl.aborted:
+                        aborted = True
+                        break
+                    if ctl.paused and not ctl.wait_if_paused():
+                        aborted = True
+                        break
+                    q.put(("prog", i + 1, len(names), nm))
+                    if not run_steps(steps, nm, ctl):
+                        aborted = True
+                        break
+                    done += 1
+            except Exception as e:
+                result["error"] = e
+            result["done"] = done
+            result["aborted"] = aborted
+            q.put(("end", done, aborted))
+
+        th = threading.Thread(target=worker, daemon=True)
+        th.start()
+
+        def poll_ui():
+            # 从队列取最新进度刷界面；主线程从不 sleep，窗口始终响应
+            try:
+                while True:
+                    msg = q.get_nowait()
+                    if msg[0] == "prog":
+                        _, cur, total, nm = msg
+                        lbl_prog.config(text=f"{cur}/{total}  {str(nm)[:14]}")
+                    elif msg[0] == "end":
+                        lbl_prog.config(text=f"完成 {msg[1]}/{len(names)}")
+                        hud.destroy()
+                        self.deiconify()
+                        if msg[2]:
+                            self.status.config(text=f"已中止: 完成 {msg[1]}/{len(names)} 行",
+                                               foreground="#c60")
+                            messagebox.showinfo(
+                                "已中止",
+                                f"已填写 {msg[1]} / {len(names)} 行就中止了。\n\n"
+                                f"目标软件里已填的内容保留。\n"
+                                f"可以直接修改清单/参数后再点「开始填写」做下一次。")
+                        else:
+                            self.status.config(text=f"完成: 已填 {msg[1]} 行", foreground="#080")
+                            messagebox.showinfo("完成",
+                                                f"已填写 {msg[1]} 行。\n请检查是否逐行对齐、无覆盖。")
+                        return
+            except queue.Empty:
+                pass
+            if not result["error"] is None and th.is_alive() is False and hud.winfo_exists():
+                hud.destroy(); self.deiconify()
+                messagebox.showerror("执行出错", str(result["error"]))
+                return
+            if hud.winfo_exists():
+                self.after(80, poll_ui)
+
+        # 暂停状态同步到 HUD（每 120ms 看一眼 ctl）
+        def watch_state():
+            if not hud.winfo_exists():
+                return
+            try:
+                if ctl.aborted:
+                    lbl_state.config(text="正在停止…", fg="#f77")
+                elif ctl.paused:
+                    lbl_state.config(text="已暂停（点按钮或按热键继续）", fg="#fc6")
+                    btn_pause.config(text="继续")
+                else:
+                    lbl_state.config(text="运行中", fg="#7f7")
+                    btn_pause.config(text="暂停")
+            except Exception:
+                pass
+            if hud.winfo_exists():
+                self.after(120, watch_state)
+
+        self.after(80, poll_ui)
+        self.after(120, watch_state)
+
+
+def ensure_single_instance():
+    """同名互斥量：已经有一个在跑就激活它并退出，避免开出第二个窗口"""
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        handle = k32.CreateMutexW(None, False, r"Global\HMIVarFiller_SingleInstance")
+        if k32.GetLastError() == 183:          # ERROR_ALREADY_EXISTS
+            hwnd = find_window_by_title(APP_NAME)
+            if hwnd:
+                u.ShowWindow(ctypes.c_void_p(hwnd), 9)      # SW_RESTORE
+                u.SetForegroundWindow(ctypes.c_void_p(hwnd))
+            return False                        # 已有实例，本进程退出
+        globals()["_MUTEX_HANDLE"] = handle     # 持有到进程结束
+        return True
+    except Exception:
+        return True                             # 出错就放行，不让用户开不了
+
+
+def find_window_by_title(kw):
+    """按标题前缀找顶层窗口"""
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+    def enum_proc(hwnd, lparam):
+        if not u.IsWindowVisible(hwnd):
+            return True
+        n = u.GetWindowTextLengthW(hwnd)
+        if n == 0:
+            return True
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u.GetWindowTextW(hwnd, buf, n + 1)
+        if buf.value.startswith(kw):
+            found.append(hwnd)
+            return False
+        return True
+
+    u.EnumWindows(enum_proc, 0)
+    return found[0] if found else None
 
 
 if __name__ == "__main__":
+    if not ensure_single_instance():
+        sys.exit(0)
     App().mainloop()
