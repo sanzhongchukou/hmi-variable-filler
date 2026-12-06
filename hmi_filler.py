@@ -390,7 +390,7 @@ def run_steps(steps, name, ctl=None):
 
 # ---------------- 版本信息 ----------------
 APP_NAME = "HMI 变量批量填写器"
-APP_VERSION = "2.1.3"
+APP_VERSION = "2.1.4"
 BUILD_DATE = "2026-12-06"
 AUTHOR_EMAIL = "sanzhongchukou@gmail.com"
 
@@ -705,12 +705,15 @@ class App(tk.Tk):
         self.cnt_lbl = ttk.Label(ib, text="0 个"); self.cnt_lbl.pack(side="right")
         tf = ttk.Frame(lf); tf.pack(side="top", fill="both", expand=True)
         # 行号栏（只读、不可选中）
+        # 行号字体必须与正文完全一致，否则行高不同会逐行错位
         self.gutter = tk.Text(tf, height=12, width=5, takefocus=0, bd=0,
-                              font=("Consolas", 10), cursor="arrow",
+                              highlightthickness=0, padx=2, pady=2,
+                              font=("Microsoft YaHei UI", 10), cursor="arrow",
                               state="disabled", wrap="none")
         self.gutter._role = "gutter"
         self.gutter.pack(side="left", fill="y")
-        self.txt = tk.Text(tf, height=12, font=("Microsoft YaHei UI", 10), undo=True, width=20)
+        self.txt = tk.Text(tf, height=12, font=("Microsoft YaHei UI", 10), undo=True, width=20,
+                           bd=0, highlightthickness=0, padx=2, pady=2)
         sb = ttk.Scrollbar(tf, command=self._yview_both)
         self.txt.configure(yscrollcommand=lambda a, b: self._on_txt_scroll(a, b, sb))
         self.txt.pack(side="left", fill="both", expand=True)
