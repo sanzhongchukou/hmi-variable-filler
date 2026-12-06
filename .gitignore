@@ -12,3 +12,7 @@ profiles/*.json
 # 临时文件
 *.png
 *.log
+
+# 用户真实数据
+变量名清单.xlsx
+*.xlsx
