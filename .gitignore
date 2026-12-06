@@ -4,15 +4,16 @@ dist/
 *.spec
 __pycache__/
 *.pyc
+*.exe
 
 # 用户配置（含个人数据，不入库）
 profiles/*.json
 !profiles/.gitkeep
 
-# 临时文件
-*.png
-*.log
-
 # 用户真实数据
 变量名清单.xlsx
 *.xlsx
+
+# 临时文件
+*.png
+*.log

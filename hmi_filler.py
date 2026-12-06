@@ -390,7 +390,7 @@ def run_steps(steps, name, ctl=None):
 
 # ---------------- 版本信息 ----------------
 APP_NAME = "HMI 变量批量填写器"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 BUILD_DATE = "2026-12-06"
 AUTHOR_EMAIL = "sanzhongchukou@gmail.com"
 
@@ -454,13 +454,11 @@ class App(tk.Tk):
 
     def show_about(self):
         pal = self._palette()
-        W, H = 470, 400
         win = tk.Toplevel(self)
         win.title("关于")
         win.resizable(False, False)
         win.transient(self)
         win.configure(bg=pal["bg"])
-        win.geometry(f"{W}x{H}")
 
         box = tk.Frame(win, bg=pal["bg"], padx=24, pady=20)
         box.pack(fill="both", expand=True)
@@ -503,9 +501,15 @@ class App(tk.Tk):
 
         ttk.Button(box, text="关闭", command=win.destroy).pack(side="bottom", fill="x", pady=(12, 0))
 
+        # 尺寸由内容决定（高 DPI 下硬编码会裁字）
+        win.update_idletasks()
+        pad = max(8, int(8 * (self.winfo_fpixels("1i") / 96.0)))
+        W = box.winfo_reqwidth() + pad * 2
+        H = box.winfo_reqheight() + pad
+        win.geometry(f"{W}x{H}")
         win.update_idletasks()
         x = self.winfo_rootx() + (self.winfo_width() - W) // 2
-        y = self.winfo_rooty() + (self.winfo_height() - H) // 3
+        y = self.winfo_rooty() + (max(0, self.winfo_height() - H)) // 3
         win.geometry(f"{W}x{H}+{max(0,x)}+{max(0,y)}")
         win.grab_set()
 
