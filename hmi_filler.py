@@ -390,7 +390,7 @@ def run_steps(steps, name, ctl=None):
 
 # ---------------- 版本信息 ----------------
 APP_NAME = "HMI 变量批量填写器"
-APP_VERSION = "2.1.2"
+APP_VERSION = "2.1.3"
 BUILD_DATE = "2026-12-06"
 AUTHOR_EMAIL = "sanzhongchukou@gmail.com"
 
@@ -443,13 +443,20 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"{APP_NAME}  v{APP_VERSION}")
-        self.geometry("1180x860")
-        self.minsize(1080, 800)
+        # 窗口尺寸按 DPI 缩放，否则 250% 缩放下界面被压瘪、文字被裁
+        _sc = max(1.0, self.winfo_fpixels("1i") / 96.0)
+        if _sc > 1.2:
+            self.geometry(f"{int(980 * _sc)}x{int(720 * _sc)}")
+            self.minsize(int(880 * _sc), int(640 * _sc))
+        else:
+            self.geometry("1180x860")
+            self.minsize(1080, 800)
         self.current = None
         self.dirty = False
         self._theme_mode = load_settings().get("theme", "system")
         self._build()
         self._refresh_list()
+        self._refresh_gutter()
         self.after(50, self.apply_theme)
 
     def show_about(self):
@@ -578,7 +585,12 @@ class App(tk.Tk):
             try:
                 cls = ch.winfo_class()
                 if cls in ("Text",):
-                    if getattr(ch, "_role", None) == "hint":
+                    if getattr(ch, "_role", None) == "gutter":
+                        ch.configure(bg=pal["btn"], fg=pal["muted"],
+                                     selectbackground=pal["btn"],
+                                     selectforeground=pal["muted"],
+                                     inactiveselectbackground=pal["btn"])
+                    elif getattr(ch, "_role", None) == "hint":
                         ch.configure(bg=pal["bg"], fg=pal["hint"],
                                      selectbackground=pal["sel"],
                                      selectforeground=pal["fg"],
@@ -689,15 +701,24 @@ class App(tk.Tk):
         ib = ttk.Frame(lf); ib.pack(side="bottom", fill="x", pady=(4, 0))
         ttk.Button(ib, text="导入 Excel/txt", command=self.import_file).pack(side="left")
         ttk.Button(ib, text="导出 txt", command=self.export_txt).pack(side="left", padx=3)
-        ttk.Button(ib, text="清空", command=lambda: self.txt.delete("1.0", "end")).pack(side="left")
+        ttk.Button(ib, text="清空", command=lambda: (self.txt.delete("1.0", "end"), self._refresh_gutter(), self._update_count())).pack(side="left")
         self.cnt_lbl = ttk.Label(ib, text="0 个"); self.cnt_lbl.pack(side="right")
         tf = ttk.Frame(lf); tf.pack(side="top", fill="both", expand=True)
+        # 行号栏（只读、不可选中）
+        self.gutter = tk.Text(tf, height=12, width=5, takefocus=0, bd=0,
+                              font=("Consolas", 10), cursor="arrow",
+                              state="disabled", wrap="none")
+        self.gutter._role = "gutter"
+        self.gutter.pack(side="left", fill="y")
         self.txt = tk.Text(tf, height=12, font=("Microsoft YaHei UI", 10), undo=True, width=20)
-        sb = ttk.Scrollbar(tf, command=self.txt.yview)
-        self.txt.configure(yscrollcommand=sb.set)
+        sb = ttk.Scrollbar(tf, command=self._yview_both)
+        self.txt.configure(yscrollcommand=lambda a, b: self._on_txt_scroll(a, b, sb))
         self.txt.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.txt.bind("<KeyRelease>", lambda e: self._update_count())
+        # 任何改动都刷新行号
+        self.txt.bind("<KeyRelease>", lambda e: (self._refresh_gutter(), self._update_count()))
+        self.txt.bind("<<Paste>>", lambda e: self.after(30, self._refresh_gutter))
+        self.txt.bind("<ButtonRelease-1>", lambda e: self.after(10, self._refresh_gutter))
 
         af = ttk.LabelFrame(pane, text="每行执行的动作序列（可编辑）", padding=4)
         af.grid(row=0, column=1, sticky="nsew")
@@ -795,6 +816,7 @@ class App(tk.Tk):
         self.p_cd.set(d.get("countdown", 10))
         self.p_click.set(d.get("click_first", True))
         self.win_kw.set(d.get("window_keyword", ""))
+        self._refresh_gutter()
         self._update_count()
         self.dirty = False
         self.status.config(text=f"已加载: {name}", foreground="#080")
@@ -966,6 +988,7 @@ class App(tk.Tk):
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", "\n".join(names))
         self.dirty = True
+        self._refresh_gutter()
         self._update_count()
         self.status.config(text=f"已导入 {len(names)} 个", foreground="#080")
 
@@ -979,6 +1002,43 @@ class App(tk.Tk):
             return
         open(p, "w", encoding="utf-8").write("\n".join(names))
         self.status.config(text="已导出: " + p, foreground="#080")
+
+    def _refresh_gutter(self):
+        """按清单实际行数重画行号栏"""
+        try:
+            content = self.txt.get("1.0", "end-1c")
+            total = content.count("\n") + 1
+            if content == "":
+                total = 1
+            # 只给有内容的行编号，但行号与文本行对齐
+            nums = "\n".join(str(i) for i in range(1, total + 1))
+            self.gutter.config(state="normal")
+            self.gutter.delete("1.0", "end")
+            self.gutter.insert("1.0", nums)
+            self.gutter.config(state="disabled")
+            # 宽度随位数走（3 位数给 4 格）
+            self.gutter.config(width=max(3, len(str(total)) + 1))
+            self._sync_gutter_scroll()
+        except Exception:
+            pass
+
+    def _yview_both(self, *args):
+        """滚动条同时驱动两个 Text"""
+        self.txt.yview(*args)
+        self.gutter.yview(*args)
+
+    def _on_txt_scroll(self, a, b, sb):
+        sb.set(a, b)
+        try:
+            self.gutter.yview_moveto(a)
+        except Exception:
+            pass
+
+    def _sync_gutter_scroll(self):
+        try:
+            self.gutter.yview_moveto(self.txt.yview()[0])
+        except Exception:
+            pass
 
     def _update_count(self):
         n = len([l for l in self.txt.get("1.0", "end").splitlines() if l.strip()])
