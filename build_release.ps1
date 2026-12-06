@@ -89,7 +89,18 @@ $SrcAbs = Join-Path $Root "hmi_filler.py"
     --specpath $TmpWork $SrcAbs | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "打包失败" }
 $ExePath = Join-Path $Root "$ExeName.exe"
-Copy-Item (Join-Path $TmpDist "$ExeName.exe") $ExePath -Force
+# 旧 exe 可能还在运行，先结束掉再覆盖
+Get-Process -Name $ExeName -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 800
+try {
+    Copy-Item (Join-Path $TmpDist "$ExeName.exe") $ExePath -Force
+} catch {
+    # 仍被占用时改名保留旧文件，避免整个构建失败
+    $bak = "$ExePath.old"
+    Move-Item $ExePath $bak -Force -ErrorAction SilentlyContinue
+    Copy-Item (Join-Path $TmpDist "$ExeName.exe") $ExePath -Force
+    Warn "旧 exe 被占用，已改名为 $bak"
+}
 Remove-Item -Recurse -Force $TmpDist, $TmpWork -ErrorAction SilentlyContinue
 if (-not (Test-Path $ExePath)) { throw "找不到生成的 exe：$ExePath" }
 $SizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
