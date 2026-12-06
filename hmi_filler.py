@@ -390,9 +390,173 @@ def run_steps(steps, name, ctl=None):
 
 # ---------------- 版本信息 ----------------
 APP_NAME = "HMI 变量批量填写器"
-APP_VERSION = "2.1.4"
+APP_VERSION = "2.1.5"
 BUILD_DATE = "2026-12-06"
 AUTHOR_EMAIL = "sanzhongchukou@gmail.com"
+
+
+HELP_TEXT = """【快速开始】
+1. 左栏选一个配置（或点「新建」）
+2. 在「变量名清单」里填变量名，一行一个（也可点「导入 Excel/txt」）
+3. 在右栏「每行执行的动作序列」里写动作，一行一个动作
+4. 点「保存配置」
+5. 到目标软件里，把鼠标指针指到要开始的第 1 个格子
+6. 回来点「▶ 开始填写」→ 确认 → 倒计时结束后自动填
+
+【起点规则】
+点「开始填写」那一刻，程序读取鼠标指针所在位置：
+  · 倒计时结束 → 单击那里（选中那一列/那一格）→ 开始按序列填
+  · 不想让它点，就取消勾选「倒计时结束后先单击鼠标位置」
+  · 启动前会校验鼠标下的窗口，不是目标窗口就直接中止，绝不打到别的程序
+
+【动作序列语法】
+key:enter        按键。支持 enter/tab/esc/space/backspace/del
+                 up/down/left/right/home/end/pgup/pgdn/f1~f12
+key:a            按单个字符键
+paste            粘贴「当前这一行」的变量名
+clip             只把变量名放进剪贴板，不粘贴
+click:x,y        在屏幕坐标 (x,y) 单击
+dclick:x,y       在 (x,y) 双击
+type:固定文字    粘贴一段固定文字（不随行变化）
+wait:0.5         纯等待 0.5 秒
+动作 @0.3        行尾加 @秒数 = 这一步之后等多少秒（默认 0.2）
+# 注释           以 # 开头的整行会被忽略
+
+【默认序列】
+key:enter        回车进入编辑
+paste            粘贴变量名
+key:enter        回车提交
+key:down         向下移一行
+
+【适配不同软件】
+· 要双击进编辑：把第一行换成 dclick:800,400（坐标自己量）
+· 要按 F2 进编辑：key:f2
+· 软件反应慢：每行末尾加 @0.5，例如 paste @0.5
+· 前面有弹窗要先关：开头加一行 key:enter
+
+【运行中控制】
+暂停/继续：默认 F8，或 Ctrl+Alt+P
+中止：    默认 F9，或 Ctrl+Alt+Q
+· 热键可自选：点「改暂停键」/「改中止键」，按一下你要用的键即可
+· 运行期右上角有小窗，上面有【暂停】【停止】按钮，鼠标点也行
+· 笔记本 F 键要按 Fn 时：直接用 Ctrl+Alt+P / Ctrl+Alt+Q，
+  或改键为 ScrollLock/Pause，或改 BIOS：F10 → Advanced →
+  Built-In Device Options → Action Keys Mode = Disabled
+  （HP 机型可按住 Fn + 左 Shift 切换 Fn lock）
+
+暂停 vs 中止
+· 暂停 = 停住不动，继续后从「当前这一行」接着填
+· 中止 = 整次结束，回主界面；下次「开始填写」从第 1 行重来
+· 中止后已经填好的行会保留在目标软件里，不会回退
+
+【界面说明】
+左栏
+  · 配置列表：新建 / 重命名 / 复制 / 删除
+  · 主题：跟随系统 / 浅色 / 深色（立即生效，自动记住）
+  · 关于本软件：版本、构建日期、作者邮箱（点邮箱可复制）
+  · 帮助（F1）：本窗口
+
+中栏
+  · 变量名清单：左侧有行号，一行一个变量名，顺序就是填写顺序
+  · 导入 Excel/txt：Excel 读第 2 列；txt 一行一个
+  · 导出 txt：把当前清单存成文本文件
+  · 清空：一键清掉清单
+
+右栏
+  · 每行执行的动作序列：每个变量名都会从头跑一遍
+  · 顶部黄绿色文字是语法说明，可以选中并用 Ctrl+C 复制
+  · 恢复默认序列：改坏了点它还原
+
+下方
+  · 运行热键：暂停/继续、中止，可自选
+  · 目标窗口：填标题关键字（如「海为」），会自动切到该窗口
+  · 倒计时(秒)：默认 5 秒，会在屏幕右上角显示小提示
+  · 保存配置 / ▶ 开始填写
+
+【数据存放】
+配置都在 exe 同目录的 profiles 文件夹里，每个配置一个 .json，
+包含变量清单、动作序列、目标窗口、热键和主题设置。
+整个文件夹拷到别的电脑，配置照样能用。
+
+【常见问题】
+Q: 只能填 40 个吗？
+A: 没有上限，40 只是你那个配置里的条数。1000 行也能填。
+
+Q: 填的时候界面卡住 / 点不动？
+A: 执行已放在后台线程，窗口始终可响应。若还卡，多半是被热键暂停了，
+   点小窗上的【继续】或按暂停热键。
+
+Q: 双击没反应 / 出现两个窗口？
+A: 程序做了单实例保护，已经开着时再启动只会激活原窗口并自动退出。
+
+Q: 一行都没填进去？
+A: 检查三点：① 动作序列第一步是否合适（key:enter 要先单击选中目标格）
+   ② 目标软件的编辑方式是否被序列覆盖 ③ 延时是否太短，加 @0.5 再试。
+
+Q: 填串行 / 错位了？
+A: 多半是延时不够导致目标软件没跟上，把每步 @ 值调大；也可加 wait:0.3。
+
+Q: 中途想停但按 F8/F9 没反应？
+A: 直接点右上角小窗的【暂停】或【停止】按钮，不依赖热键。
+
+【作者】
+sanzhongchukou@gmail.com
+"""
+
+
+CHANGELOG_TEXT = """【v2.1.5】2026-12-06
+新增
+· 内置使用说明（F1 或左栏「帮助 (F1)」按钮打开），含快速开始、
+  起点规则、动作语法、适配不同软件、运行控制、界面说明、FAQ
+· 帮助窗口内「更新日志」页，逐版本记录新增与修复
+· 说明正文支持选中复制，「复制本页」一键拷到剪贴板
+· Esc 关闭帮助窗口
+
+【v2.1.4】2026-12-06
+修复
+· 行号栏与变量名清单逐行错位（第 10 行后偏移近一整行）
+· 原因：行号用 Consolas、正文用微软雅黑，两者行高 38px vs 43px
+· 处理：两处统一字体、字号、内边距、边框，逐行 y 坐标完全一致
+
+【v2.1.3】2026-12-06
+新增
+· 变量名清单左侧行号栏，随内容实时更新、随滚动同步、不跳号
+· 行号宽度自动按位数（3 位/4 位）
+修复
+· 窗口尺寸未按 DPI 缩放，250% 缩放下界面被压瘪
+· 清单框高度仅 124px（只能看 3 行），修复后约 1065px（约 30 行）
+· 多处标签被窗口边缘截断（如「中止…」「如"海…」）
+
+【v2.1.2】2026-12-06
+修复
+· 重复启动会开出多个窗口
+· 处理：加 Windows 命名互斥量单实例锁，已运行时只激活原窗口并退出
+· 填写过程中界面卡死、窗口变「未响应」
+· 原因：执行循环占用主线程，tkinter 无法刷新
+· 处理：执行移入后台线程，主线程只做界面刷新（实测 UI 心跳 27/30）
+新增
+· 运行期状态小窗加【暂停】【停止】按钮，不依赖热键也能控制
+· 解决热键失效时程序停在「已暂停」死等的问题
+
+【v2.1.1】2026-12-06
+修复
+· 「关于」对话框在高 DPI 下文字显示不全
+· 原因：窗口尺寸写死 470x400，250% 缩放下内容需要 664x644
+· 处理：改为按内容实际尺寸自适应，实测 704x664 全部装下
+
+【v2.1.0】2026-12-06
+首个版本
+· 动作序列可编辑：key / paste / clip / click / dclick / type / wait，
+  行尾 @秒数 单独指定该步延迟，# 开头为注释
+· 多配置管理：新建 / 重命名 / 复制 / 删除
+· 起点为「点开始填写那一刻鼠标指针所在位置」，倒计时后单击选中该格
+· 启动前校验鼠标下窗口，不是目标窗口直接中止，防止打到别的程序
+· 运行热键可自选，另带 Ctrl+Alt+P / Ctrl+Alt+Q 备用组合
+· 倒计时小提示窗，按 DPI 自适应，右上角显示不挡目标
+· 深浅主题：跟随系统 / 浅色 / 深色
+· 关于对话框：版本、构建日期、作者邮箱（点邮箱可复制）
+· 单文件 exe，配置存放在 exe 同目录 profiles 下
+"""
 
 
 def app_dir():
@@ -458,6 +622,100 @@ class App(tk.Tk):
         self._refresh_list()
         self._refresh_gutter()
         self.after(50, self.apply_theme)
+        # F1 打开帮助（bind_all 保证任何焦点下都生效）
+        self.bind_all("<F1>", self.show_help)
+
+    def show_help(self, event=None):
+        """内置说明窗口：可滚动、可复制、跟随主题"""
+        pal = self._palette()
+        win = tk.Toplevel(self)
+        win.title(f"使用说明 — {APP_NAME} v{APP_VERSION}")
+        win.transient(self)
+        win.configure(bg=pal["bg"])
+
+        sc = max(1.0, self.winfo_fpixels("1i") / 96.0)
+        W, H = int(760 * sc), int(700 * sc)
+        win.geometry(f"{W}x{H}")
+
+        # 顶部标题条
+        head = tk.Frame(win, bg=pal["bg"])
+        head.pack(side="top", fill="x", padx=int(10 * sc), pady=(int(8 * sc), int(4 * sc)))
+        tk.Label(head, text="使用说明", bg=pal["bg"], fg=pal["fg"],
+                 font=("Microsoft YaHei UI", 13, "bold")).pack(side="left")
+        tk.Label(head, text=f"  v{APP_VERSION} · {BUILD_DATE}", bg=pal["bg"], fg=pal["muted"],
+                 font=("Microsoft YaHei UI", 9)).pack(side="left")
+        tk.Label(head, text="F1 打开 / Esc 关闭", bg=pal["bg"], fg=pal["muted"],
+                 font=("Microsoft YaHei UI", 9)).pack(side="right")
+
+        # 正文：可滚动只读文本
+        body = tk.Frame(win, bg=pal["bg"])
+        body.pack(side="top", fill="both", expand=True,
+                  padx=int(10 * sc), pady=(0, int(4 * sc)))
+        txt = tk.Text(body, wrap="word", bd=0, highlightthickness=0,
+                      padx=int(12 * sc), pady=int(10 * sc),
+                      bg=pal["surface"], fg=pal["fg"], insertbackground=pal["fg"],
+                      selectbackground=pal["sel"], selectforeground=pal["fg"],
+                      font=("Microsoft YaHei UI", 10), spacing1=int(2 * sc),
+                      spacing3=int(2 * sc), cursor="arrow")
+        sb = ttk.Scrollbar(body, command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        txt.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        def load_page(which):
+            """which: 'help' 或 'log'"""
+            content = HELP_TEXT if which == "help" else CHANGELOG_TEXT
+            txt.config(state="normal")
+            txt.delete("1.0", "end")
+            txt.insert("1.0", content)
+            for i, line in enumerate(content.split("\n"), start=1):
+                if line.startswith("【"):
+                    txt.tag_add("h", f"{i}.0", f"{i}.end")
+                elif line.strip().startswith("·"):
+                    txt.tag_add("dot", f"{i}.0", f"{i}.end")
+            txt.tag_configure("h", foreground=pal["accent"],
+                              font=("Microsoft YaHei UI", 11, "bold"),
+                              spacing1=int(8 * sc), spacing3=int(3 * sc))
+            txt.tag_configure("dot", foreground=pal["fg"])
+            txt.config(state="disabled")   # 只读但可选中复制
+            txt.yview_moveto(0)
+            # ttk 按钮不支持 relief，用禁用态标示当前页
+            btn_help.config(state="disabled" if which == "help" else "normal")
+            btn_log.config(state="normal" if which == "help" else "disabled")
+            win._page = which
+
+        btn_help = ttk.Button(head, text="使用说明", width=10,
+                              command=lambda: load_page("help"))
+        btn_help.pack(side="left", padx=(int(10 * sc), 2))
+        btn_log = ttk.Button(head, text="更新日志", width=10,
+                             command=lambda: load_page("log"))
+        btn_log.pack(side="left")
+
+        load_page(getattr(self, "_help_page", "help"))
+
+        # 底部按钮
+        foot = tk.Frame(win, bg=pal["bg"])
+        foot.pack(side="bottom", fill="x", padx=int(10 * sc), pady=(0, int(10 * sc)))
+        ttk.Button(foot, text="关闭 (Esc)", command=win.destroy).pack(side="right")
+        ttk.Button(foot, text="复制本页",
+                   command=lambda: (set_clip(CHANGELOG_TEXT if getattr(win, "_page", "help") == "log" else HELP_TEXT),
+                                    self.status.config(text="已复制到剪贴板",
+                                                       foreground="#080"))).pack(side="right",
+                                                                               padx=(0, int(6 * sc)))
+
+        # disabled 状态下仍可选中复制
+        txt.bind("<Button-1>", lambda e: txt.focus_set())
+        txt.bind("<Control-c>", lambda e: None)
+        txt.bind("<Control-a>",
+                 lambda e: (txt.tag_add("sel", "1.0", "end-1c"), "break")[1])
+
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        x = self.winfo_rootx() + max(0, (self.winfo_width() - W) // 2)
+        y = self.winfo_rooty() + max(0, (self.winfo_height() - H) // 3)
+        win.geometry(f"{W}x{H}+{x}+{y}")
+        win.grab_set()
+        win.focus_force()
 
     def show_about(self):
         pal = self._palette()
@@ -653,7 +911,9 @@ class App(tk.Tk):
                            values=["跟随系统", "浅色", "深色"])
         cbx.pack(fill="x")
         cbx.bind("<<ComboboxSelected>>", self._on_theme_change)
-        ttk.Button(tf, text="关于本软件", command=self.show_about).pack(fill="x", pady=(4, 0))
+        hrow = ttk.Frame(tf); hrow.pack(fill="x", pady=(4, 0))
+        ttk.Button(hrow, text="帮助 (F1)", command=self.show_help).pack(side="left", fill="x", expand=True)
+        ttk.Button(hrow, text="关于", command=self.show_about).pack(side="left", fill="x", expand=True, padx=(4, 0))
 
         right = ttk.Frame(self, padding=6)
         right.pack(side="right", fill="both", expand=True)
